@@ -65,7 +65,7 @@ import numpy as np
 
 st.markdown("---")
 st.header("🔍 ฟังก์ชัน: ตรวจสอบและกระทบยอดข้อมูล (Reconciliation)")
-st.write("เปรียบเทียบไฟล์ TrialBalance (ดึงเดบิตคอลัมน์ I และ เครดิตคอลัมน์ J) กับ รายงาน GCFA")
+st.write("ระบบจะใช้ 'รหัสบัญชี' ในการจับคู่ข้อมูลเท่านั้น (ข้ามชื่อบัญชี)")
 
 col1, col2 = st.columns(2)
 with col1:
@@ -85,65 +85,58 @@ if file_our and file_gcfa:
                 else:
                     return pd.read_excel(file, skiprows=skip, header=None)
 
-            # อ่านไฟล์และข้ามหัวตาราง (ไฟล์เราข้าม 2 บรรทัด, GCFA ข้าม 8 บรรทัด)
             df_our = read_data(file_our, skip=2)
             df_gcfa = read_data(file_gcfa, skip=8)
 
             # ==========================================
             # 1. จัดการไฟล์ฝั่งเรา (TrialBalance)
             # ==========================================
-            # ตรวจสอบว่าไฟล์เรามีคอลัมน์ถึง J (Index 9) หรือไม่
+            # ดึงเป้าหมาย: คอลัมน์ B (Index 1)=รหัสบัญชี, คอลัมน์ I (Index 8)=Dr, คอลัมน์ J (Index 9)=Cr
             if len(df_our.columns) <= 9:
-                st.error("❌ ไฟล์ TrialBalance มีจำนวนคอลัมน์ไม่ถึงคอลัมน์ J (โปรดตรวจสอบว่าอัปโหลดไฟล์สลับช่องกันหรือไม่)")
+                st.error("❌ ไฟล์ TrialBalance มีจำนวนคอลัมน์ไม่ถึง J โปรดตรวจสอบไฟล์อีกครั้ง")
                 st.stop()
                 
-            # ดึง: คอลัมน์ A (0)=รหัส, คอลัมน์ I (8)=Dr, คอลัมน์ J (9)=Cr
-            df_our_clean = df_our[[0, 8, 9]].copy()
+            df_our_clean = df_our[[1, 8, 9]].copy()
             df_our_clean.columns = ['รหัสบัญชี', 'Dr_คอลัมน์_I', 'Cr_คอลัมน์_J']
             
-            # ทำความสะอาดรหัสบัญชี (ป้องกัน Error กรณีเป็นค่าว่าง)
+            # ล้างข้อมูลรหัสบัญชีให้เหลือแค่ตัวเลข (ตัดจุดทศนิยมและช่องว่าง)
             df_our_clean['รหัสบัญชี'] = df_our_clean['รหัสบัญชี'].fillna('').astype(str).str.strip()
-            df_our_clean = df_our_clean[df_our_clean['รหัสบัญชี'] != ''] # ตัดบรรทัดที่รหัสว่างทิ้ง
+            df_our_clean = df_our_clean[df_our_clean['รหัสบัญชี'] != '']
             df_our_clean['รหัสบัญชี'] = df_our_clean['รหัสบัญชี'].apply(lambda x: x.split('.')[0] if '.' in x else x)
 
-            # แปลงยอดเงิน และแทนที่ค่าว่างด้วย 0
+            # แปลงยอดเงิน
             df_our_clean['Dr_คอลัมน์_I'] = pd.to_numeric(df_our_clean['Dr_คอลัมน์_I'], errors='coerce').fillna(0)
             df_our_clean['Cr_คอลัมน์_J'] = pd.to_numeric(df_our_clean['Cr_คอลัมน์_J'], errors='coerce').fillna(0)
             
             # ยุบรวมรหัสบัญชีที่ซ้ำกัน
             df_our_grouped = df_our_clean.groupby('รหัสบัญชี', as_index=False)[['Dr_คอลัมน์_I', 'Cr_คอลัมน์_J']].sum()
-            
-            # ยอดสุทธิฝั่งเรา = เอา Dr (คอลัมน์ I) + Cr (คอลัมน์ J)
             df_our_grouped['ยอดสุทธิ_ฝั่งเรา'] = df_our_grouped['Dr_คอลัมน์_I'] + df_our_grouped['Cr_คอลัมน์_J']
 
             # ==========================================
             # 2. จัดการไฟล์ฝั่ง GCFA
             # ==========================================
-            # ตรวจสอบว่าไฟล์ GCFA มีคอลัมน์ถึง G (Index 6) หรือไม่
+            # ดึงเป้าหมาย: คอลัมน์ A (Index 0)=รหัสบัญชี, คอลัมน์ G (Index 6)=ยอดเงิน
             if len(df_gcfa.columns) <= 6:
-                st.error("❌ ไฟล์ GCFA มีจำนวนคอลัมน์ไม่ถูกต้อง (โปรดตรวจสอบว่าอัปโหลดไฟล์สลับช่องกันหรือไม่)")
+                st.error("❌ ไฟล์ GCFA มีจำนวนคอลัมน์ไม่ถูกต้อง โปรดตรวจสอบไฟล์อีกครั้ง")
                 st.stop()
 
-            # ดึง: คอลัมน์ A (0)=รหัส, และคอลัมน์ G (6)=ยอดเงินปี 2568 (พิกัดใหม่ล่าสุด)
             df_gcfa_clean = df_gcfa[[0, 6]].copy()
             df_gcfa_clean.columns = ['รหัสบัญชี', 'ยอด_GCFA']
             
-            # ทำความสะอาดรหัสบัญชี
+            # ล้างข้อมูลรหัสบัญชีให้เหลือแค่ตัวเลขเหมือนฝั่ง TrialBalance
             df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].fillna('').astype(str).str.strip()
             df_gcfa_clean = df_gcfa_clean[df_gcfa_clean['รหัสบัญชี'] != '']
             df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].apply(lambda x: x.split('.')[0] if '.' in x else x)
             df_gcfa_clean['ยอด_GCFA'] = pd.to_numeric(df_gcfa_clean['ยอด_GCFA'], errors='coerce').fillna(0)
 
             # ==========================================
-            # 3. นำมาชนกันหาผลต่าง (Merge)
+            # 3. นำมาชนกันด้วย "รหัสบัญชี"
             # ==========================================
             df_compare = pd.merge(df_our_grouped, df_gcfa_clean, on='รหัสบัญชี', how='outer')
             
-            # เติมเลข 0 แทนค่าว่าง
             for col in ['Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 'ยอด_GCFA']:
                 df_compare[col] = df_compare[col].fillna(0)
 
-            # คำนวณผลต่าง
             df_compare['ผลต่าง (Diff)'] = (df_compare['ยอดสุทธิ_ฝั่งเรา'] - df_compare['ยอด_GCFA']).round(2)
 
             # ==========================================
@@ -158,13 +151,12 @@ if file_our and file_gcfa:
             choices = ['🟢 ตรงกัน', '🔴 ไม่มีใน GCFA', '🔴 ไม่มีในไฟล์เรา', '⚪ ยอดเป็น 0 ทั้งคู่']
             df_compare['สถานะ'] = np.select(conditions, choices, default='🟡 ยอดต่างกัน')
 
-            # ซ่อนรายการที่ยอดเป็น 0 ทั้งคู่ (เพื่อให้เจ้าหน้าที่ตรวจเฉพาะที่จำเป็น)
+            # ซ่อนรายการที่ยอดเป็น 0 ทั้งคู่
             df_compare = df_compare[df_compare['สถานะ'] != '⚪ ยอดเป็น 0 ทั้งคู่'].copy()
 
-            # จัดเรียงคอลัมน์
             df_compare = df_compare[['รหัสบัญชี', 'Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 'ยอด_GCFA', 'ผลต่าง (Diff)', 'สถานะ']]
 
-            st.success("✅ ประมวลผลสำเร็จ! ดึงข้อมูล เดบิต/เครดิต จากคอลัมน์ I และ J เป๊ะ 100% ครับ")
+            st.success("✅ ระบบจับคู่ด้วยรหัสบัญชีสำเร็จ!")
             
             st.dataframe(df_compare.style.format({
                 'Dr_คอลัมน์_I': '{:,.2f}',
@@ -175,6 +167,6 @@ if file_our and file_gcfa:
             }))
             
         except KeyError as e:
-            st.error(f"❌ โครงสร้างไฟล์ไม่ตรงกัน: หาคอลัมน์ {e} ไม่เจอ (ลองเช็กว่าไม่ได้อัปโหลดไฟล์สลับช่องนะครับ)")
+            st.error(f"❌ โครงสร้างไฟล์ไม่ตรงกัน: หาคอลัมน์ {e} ไม่เจอ")
         except Exception as e:
-            st.error(f"❌ เกิดข้อผิดพลาดในการอ่านไฟล์: {e}")
+            st.error(f"❌ เกิดข้อผิดพลาด: {e}")
