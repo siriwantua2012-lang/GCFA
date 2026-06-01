@@ -65,7 +65,7 @@ import numpy as np
 
 st.markdown("---")
 st.header("🔍 ฟังก์ชัน: ตรวจสอบและกระทบยอดข้อมูล (Reconciliation)")
-st.write("แสดงเฉพาะรายการที่ยอดแตกต่างกัน (แยก Dr/Cr ทั้ง 2 ฝั่ง)")
+st.write("แสดงเฉพาะรายการที่ยอดแตกต่างกัน (ปรับยอดเครดิต GCFA เป็นค่าบวก)")
 
 col1, col2 = st.columns(2)
 with col1:
@@ -123,20 +123,22 @@ if file_our and file_gcfa:
             df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].apply(lambda x: x.split('.')[0] if '.' in x else x)
             df_gcfa_clean['ยอด_GCFA'] = pd.to_numeric(df_gcfa_clean['ยอด_GCFA'], errors='coerce').fillna(0)
 
-            # 🌟 สร้างคอลัมน์แยก Dr / Cr สำหรับ GCFA
-            # ค่าบวก = Dr | ค่าลบ = Cr (แปลงค่าลบให้เป็นตัวเลขบวกด้วย abs() เพื่อให้ดูง่ายในคอลัมน์ Cr)
+            # 🌟 สร้างคอลัมน์แยก Dr / Cr (โดยดึงจากค่าติดลบเดิมก่อน)
             df_gcfa_clean['Dr_GCFA'] = df_gcfa_clean['ยอด_GCFA'].apply(lambda x: x if x > 0 else 0)
             df_gcfa_clean['Cr_GCFA'] = df_gcfa_clean['ยอด_GCFA'].apply(lambda x: abs(x) if x < 0 else 0)
+
+            # 🌟 แปลงคอลัมน์ ยอด_GCFA ให้เป็นค่าบวก (Absolute) ทั้งหมด
+            df_gcfa_clean['ยอด_GCFA'] = df_gcfa_clean['ยอด_GCFA'].abs()
 
             # ==========================================
             # 3. นำมาชนกันด้วย "รหัสบัญชี"
             # ==========================================
             df_compare = pd.merge(df_our_grouped, df_gcfa_clean, on='รหัสบัญชี', how='outer')
             
-            # เติมค่า 0 ให้กับคอลัมน์ที่ว่าง
             for col in ['Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 'ยอด_GCFA', 'Dr_GCFA', 'Cr_GCFA']:
                 df_compare[col] = df_compare[col].fillna(0)
 
+            # คำนวณผลต่าง (ตอนนี้เป็น บวก ลบ บวก = ผลลัพธ์ถูกต้องเป๊ะ)
             df_compare['ผลต่าง (Diff)'] = (df_compare['ยอดสุทธิ_ฝั่งเรา'] - df_compare['ยอด_GCFA']).round(2)
 
             # ==========================================
@@ -151,10 +153,9 @@ if file_our and file_gcfa:
             choices = ['🟢 ตรงกัน', '🔴 ไม่มีใน GCFA', '🔴 ไม่มีในไฟล์เรา', '⚪ ยอดเป็น 0 ทั้งคู่']
             df_compare['สถานะ'] = np.select(conditions, choices, default='🟡 ยอดต่างกัน')
 
-            # 🌟 กรองข้อมูล: ให้แสดงเฉพาะบรรทัดที่ "ยอดต่างกัน", "ไม่มีใน GCFA", "ไม่มีในไฟล์เรา" เท่านั้น
+            # กรองข้อมูล: แสดงเฉพาะรายการที่มีปัญหา
             df_compare = df_compare[~df_compare['สถานะ'].isin(['🟢 ตรงกัน', '⚪ ยอดเป็น 0 ทั้งคู่'])].copy()
 
-            # จัดเรียงคอลัมน์ให้ดูเปรียบเทียบง่ายขึ้น
             df_compare = df_compare[[
                 'รหัสบัญชี', 
                 'Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 
