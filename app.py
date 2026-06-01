@@ -57,7 +57,9 @@ if file_raw and file_dict:
         )
         
     except Exception as e:
-        st.error(f"❌ เกิดข้อผิดพลาด: {e}")import streamlit as st
+        st.error(f"❌ เกิดข้อผิดพลาด: {e}")
+        
+import streamlit as st
 import pandas as pd
 import numpy as np
 
