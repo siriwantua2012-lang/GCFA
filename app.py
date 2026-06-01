@@ -65,7 +65,7 @@ import numpy as np
 
 st.markdown("---")
 st.header("🔍 ฟังก์ชัน: ตรวจสอบและกระทบยอดข้อมูล (Reconciliation)")
-st.write("ระบบจะใช้ 'รหัสบัญชี' ในการจับคู่ข้อมูลเท่านั้น (ข้ามชื่อบัญชี)")
+st.write("แสดงเฉพาะรายการที่ยอดแตกต่างกัน (แยก Dr/Cr ทั้ง 2 ฝั่ง)")
 
 col1, col2 = st.columns(2)
 with col1:
@@ -91,7 +91,6 @@ if file_our and file_gcfa:
             # ==========================================
             # 1. จัดการไฟล์ฝั่งเรา (TrialBalance)
             # ==========================================
-            # ดึงเป้าหมาย: คอลัมน์ B (Index 1)=รหัสบัญชี, คอลัมน์ I (Index 8)=Dr, คอลัมน์ J (Index 9)=Cr
             if len(df_our.columns) <= 9:
                 st.error("❌ ไฟล์ TrialBalance มีจำนวนคอลัมน์ไม่ถึง J โปรดตรวจสอบไฟล์อีกครั้ง")
                 st.stop()
@@ -99,23 +98,19 @@ if file_our and file_gcfa:
             df_our_clean = df_our[[1, 8, 9]].copy()
             df_our_clean.columns = ['รหัสบัญชี', 'Dr_คอลัมน์_I', 'Cr_คอลัมน์_J']
             
-            # ล้างข้อมูลรหัสบัญชีให้เหลือแค่ตัวเลข (ตัดจุดทศนิยมและช่องว่าง)
             df_our_clean['รหัสบัญชี'] = df_our_clean['รหัสบัญชี'].fillna('').astype(str).str.strip()
             df_our_clean = df_our_clean[df_our_clean['รหัสบัญชี'] != '']
             df_our_clean['รหัสบัญชี'] = df_our_clean['รหัสบัญชี'].apply(lambda x: x.split('.')[0] if '.' in x else x)
 
-            # แปลงยอดเงิน
             df_our_clean['Dr_คอลัมน์_I'] = pd.to_numeric(df_our_clean['Dr_คอลัมน์_I'], errors='coerce').fillna(0)
             df_our_clean['Cr_คอลัมน์_J'] = pd.to_numeric(df_our_clean['Cr_คอลัมน์_J'], errors='coerce').fillna(0)
             
-            # ยุบรวมรหัสบัญชีที่ซ้ำกัน
             df_our_grouped = df_our_clean.groupby('รหัสบัญชี', as_index=False)[['Dr_คอลัมน์_I', 'Cr_คอลัมน์_J']].sum()
             df_our_grouped['ยอดสุทธิ_ฝั่งเรา'] = df_our_grouped['Dr_คอลัมน์_I'] + df_our_grouped['Cr_คอลัมน์_J']
 
             # ==========================================
             # 2. จัดการไฟล์ฝั่ง GCFA
             # ==========================================
-            # ดึงเป้าหมาย: คอลัมน์ A (Index 0)=รหัสบัญชี, คอลัมน์ G (Index 6)=ยอดเงิน
             if len(df_gcfa.columns) <= 6:
                 st.error("❌ ไฟล์ GCFA มีจำนวนคอลัมน์ไม่ถูกต้อง โปรดตรวจสอบไฟล์อีกครั้ง")
                 st.stop()
@@ -123,18 +118,23 @@ if file_our and file_gcfa:
             df_gcfa_clean = df_gcfa[[0, 6]].copy()
             df_gcfa_clean.columns = ['รหัสบัญชี', 'ยอด_GCFA']
             
-            # ล้างข้อมูลรหัสบัญชีให้เหลือแค่ตัวเลขเหมือนฝั่ง TrialBalance
             df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].fillna('').astype(str).str.strip()
             df_gcfa_clean = df_gcfa_clean[df_gcfa_clean['รหัสบัญชี'] != '']
             df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].apply(lambda x: x.split('.')[0] if '.' in x else x)
             df_gcfa_clean['ยอด_GCFA'] = pd.to_numeric(df_gcfa_clean['ยอด_GCFA'], errors='coerce').fillna(0)
+
+            # 🌟 สร้างคอลัมน์แยก Dr / Cr สำหรับ GCFA
+            # ค่าบวก = Dr | ค่าลบ = Cr (แปลงค่าลบให้เป็นตัวเลขบวกด้วย abs() เพื่อให้ดูง่ายในคอลัมน์ Cr)
+            df_gcfa_clean['Dr_GCFA'] = df_gcfa_clean['ยอด_GCFA'].apply(lambda x: x if x > 0 else 0)
+            df_gcfa_clean['Cr_GCFA'] = df_gcfa_clean['ยอด_GCFA'].apply(lambda x: abs(x) if x < 0 else 0)
 
             # ==========================================
             # 3. นำมาชนกันด้วย "รหัสบัญชี"
             # ==========================================
             df_compare = pd.merge(df_our_grouped, df_gcfa_clean, on='รหัสบัญชี', how='outer')
             
-            for col in ['Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 'ยอด_GCFA']:
+            # เติมค่า 0 ให้กับคอลัมน์ที่ว่าง
+            for col in ['Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 'ยอด_GCFA', 'Dr_GCFA', 'Cr_GCFA']:
                 df_compare[col] = df_compare[col].fillna(0)
 
             df_compare['ผลต่าง (Diff)'] = (df_compare['ยอดสุทธิ_ฝั่งเรา'] - df_compare['ยอด_GCFA']).round(2)
@@ -151,20 +151,30 @@ if file_our and file_gcfa:
             choices = ['🟢 ตรงกัน', '🔴 ไม่มีใน GCFA', '🔴 ไม่มีในไฟล์เรา', '⚪ ยอดเป็น 0 ทั้งคู่']
             df_compare['สถานะ'] = np.select(conditions, choices, default='🟡 ยอดต่างกัน')
 
-            # ซ่อนรายการที่ยอดเป็น 0 ทั้งคู่
-            df_compare = df_compare[df_compare['สถานะ'] != '⚪ ยอดเป็น 0 ทั้งคู่'].copy()
+            # 🌟 กรองข้อมูล: ให้แสดงเฉพาะบรรทัดที่ "ยอดต่างกัน", "ไม่มีใน GCFA", "ไม่มีในไฟล์เรา" เท่านั้น
+            df_compare = df_compare[~df_compare['สถานะ'].isin(['🟢 ตรงกัน', '⚪ ยอดเป็น 0 ทั้งคู่'])].copy()
 
-            df_compare = df_compare[['รหัสบัญชี', 'Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 'ยอด_GCFA', 'ผลต่าง (Diff)', 'สถานะ']]
+            # จัดเรียงคอลัมน์ให้ดูเปรียบเทียบง่ายขึ้น
+            df_compare = df_compare[[
+                'รหัสบัญชี', 
+                'Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 
+                'Dr_GCFA', 'Cr_GCFA', 'ยอด_GCFA', 
+                'ผลต่าง (Diff)', 'สถานะ'
+            ]]
 
-            st.success("✅ ระบบจับคู่ด้วยรหัสบัญชีสำเร็จ!")
-            
-            st.dataframe(df_compare.style.format({
-                'Dr_คอลัมน์_I': '{:,.2f}',
-                'Cr_คอลัมน์_J': '{:,.2f}',
-                'ยอดสุทธิ_ฝั่งเรา': '{:,.2f}',
-                'ยอด_GCFA': '{:,.2f}',
-                'ผลต่าง (Diff)': '{:,.2f}'
-            }))
+            if df_compare.empty:
+                st.success("🎉 ยอดเยี่ยมมาก! ข้อมูลทั้ง 2 ไฟล์ตรงกันทุกรายการ ไม่มีผลต่างเลยครับ")
+            else:
+                st.warning(f"⚠️ พบรายการที่มีผลต่างจำนวน {len(df_compare)} รายการ")
+                st.dataframe(df_compare.style.format({
+                    'Dr_คอลัมน์_I': '{:,.2f}',
+                    'Cr_คอลัมน์_J': '{:,.2f}',
+                    'ยอดสุทธิ_ฝั่งเรา': '{:,.2f}',
+                    'Dr_GCFA': '{:,.2f}',
+                    'Cr_GCFA': '{:,.2f}',
+                    'ยอด_GCFA': '{:,.2f}',
+                    'ผลต่าง (Diff)': '{:,.2f}'
+                }))
             
         except KeyError as e:
             st.error(f"❌ โครงสร้างไฟล์ไม่ตรงกัน: หาคอลัมน์ {e} ไม่เจอ")
