@@ -65,7 +65,7 @@ import numpy as np
 
 st.markdown("---")
 st.header("🔍 ฟังก์ชัน: ตรวจสอบและกระทบยอดข้อมูล (Reconciliation)")
-st.write("เปรียบเทียบไฟล์ TrialBalance (ใช้ข้อมูลคอลัมน์ I และ J) กับ รายงาน GCFA")
+st.write("เปรียบเทียบไฟล์ TrialBalance (ดึงเดบิตคอลัมน์ I และ เครดิตคอลัมน์ J) กับ รายงาน GCFA")
 
 col1, col2 = st.columns(2)
 with col1:
@@ -92,17 +92,18 @@ if file_our and file_gcfa:
             # ==========================================
             # 1. จัดการไฟล์ฝั่งเรา (TrialBalance)
             # ==========================================
-            # ดึงคอลัมน์ A(Index 0) = รหัสบัญชี, คอลัมน์ I(Index 8) = Dr, คอลัมน์ J(Index 9) = Cr
-            # ป้องกัน Error กรณีไฟล์มีคอลัมน์ไม่ถึง J
-            if df_our.shape[1] <= 9:
-                st.error("❌ ไฟล์ TrialBalance มีคอลัมน์ไม่ถึงคอลัมน์ J โปรดตรวจสอบไฟล์อีกครั้ง")
+            # ตรวจสอบว่าไฟล์เรามีคอลัมน์ถึง J (Index 9) หรือไม่
+            if len(df_our.columns) <= 9:
+                st.error("❌ ไฟล์ TrialBalance มีจำนวนคอลัมน์ไม่ถึงคอลัมน์ J (โปรดตรวจสอบว่าอัปโหลดไฟล์สลับช่องกันหรือไม่)")
                 st.stop()
                 
+            # ดึง: คอลัมน์ A (0)=รหัส, คอลัมน์ I (8)=Dr, คอลัมน์ J (9)=Cr
             df_our_clean = df_our[[0, 8, 9]].copy()
             df_our_clean.columns = ['รหัสบัญชี', 'Dr_คอลัมน์_I', 'Cr_คอลัมน์_J']
             
-            # ทำความสะอาดรหัสบัญชี
-            df_our_clean['รหัสบัญชี'] = df_our_clean['รหัสบัญชี'].astype(str).str.strip()
+            # ทำความสะอาดรหัสบัญชี (ป้องกัน Error กรณีเป็นค่าว่าง)
+            df_our_clean['รหัสบัญชี'] = df_our_clean['รหัสบัญชี'].fillna('').astype(str).str.strip()
+            df_our_clean = df_our_clean[df_our_clean['รหัสบัญชี'] != ''] # ตัดบรรทัดที่รหัสว่างทิ้ง
             df_our_clean['รหัสบัญชี'] = df_our_clean['รหัสบัญชี'].apply(lambda x: x.split('.')[0] if '.' in x else x)
 
             # แปลงยอดเงิน และแทนที่ค่าว่างด้วย 0
@@ -112,18 +113,25 @@ if file_our and file_gcfa:
             # ยุบรวมรหัสบัญชีที่ซ้ำกัน
             df_our_grouped = df_our_clean.groupby('รหัสบัญชี', as_index=False)[['Dr_คอลัมน์_I', 'Cr_คอลัมน์_J']].sum()
             
-            # ยอดสุทธิฝั่งเรา = เอาคอลัมน์ I + คอลัมน์ J
+            # ยอดสุทธิฝั่งเรา = เอา Dr (คอลัมน์ I) + Cr (คอลัมน์ J)
             df_our_grouped['ยอดสุทธิ_ฝั่งเรา'] = df_our_grouped['Dr_คอลัมน์_I'] + df_our_grouped['Cr_คอลัมน์_J']
 
             # ==========================================
             # 2. จัดการไฟล์ฝั่ง GCFA
             # ==========================================
-            # ดึงคอลัมน์ A(Index 0) = รหัสบัญชี, และดึงยอดเงินจากคอลัมน์ G(Index 6) เหมือนเวอร์ชันแรกที่ใช้งานได้
+            # ตรวจสอบว่าไฟล์ GCFA มีคอลัมน์ถึง G (Index 6) หรือไม่
+            if len(df_gcfa.columns) <= 6:
+                st.error("❌ ไฟล์ GCFA มีจำนวนคอลัมน์ไม่ถูกต้อง (โปรดตรวจสอบว่าอัปโหลดไฟล์สลับช่องกันหรือไม่)")
+                st.stop()
+
+            # ดึง: คอลัมน์ A (0)=รหัส, และคอลัมน์ G (6)=ยอดเงินปี 2568 (พิกัดใหม่ล่าสุด)
             df_gcfa_clean = df_gcfa[[0, 6]].copy()
             df_gcfa_clean.columns = ['รหัสบัญชี', 'ยอด_GCFA']
             
-            df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].astype(str).str.strip()
-            df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].apply(lambda x: x.split('.')[0])
+            # ทำความสะอาดรหัสบัญชี
+            df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].fillna('').astype(str).str.strip()
+            df_gcfa_clean = df_gcfa_clean[df_gcfa_clean['รหัสบัญชี'] != '']
+            df_gcfa_clean['รหัสบัญชี'] = df_gcfa_clean['รหัสบัญชี'].apply(lambda x: x.split('.')[0] if '.' in x else x)
             df_gcfa_clean['ยอด_GCFA'] = pd.to_numeric(df_gcfa_clean['ยอด_GCFA'], errors='coerce').fillna(0)
 
             # ==========================================
@@ -150,13 +158,13 @@ if file_our and file_gcfa:
             choices = ['🟢 ตรงกัน', '🔴 ไม่มีใน GCFA', '🔴 ไม่มีในไฟล์เรา', '⚪ ยอดเป็น 0 ทั้งคู่']
             df_compare['สถานะ'] = np.select(conditions, choices, default='🟡 ยอดต่างกัน')
 
-            # ซ่อนรายการที่ยอดเป็น 0 ทั้งคู่
+            # ซ่อนรายการที่ยอดเป็น 0 ทั้งคู่ (เพื่อให้เจ้าหน้าที่ตรวจเฉพาะที่จำเป็น)
             df_compare = df_compare[df_compare['สถานะ'] != '⚪ ยอดเป็น 0 ทั้งคู่'].copy()
 
             # จัดเรียงคอลัมน์
             df_compare = df_compare[['รหัสบัญชี', 'Dr_คอลัมน์_I', 'Cr_คอลัมน์_J', 'ยอดสุทธิ_ฝั่งเรา', 'ยอด_GCFA', 'ผลต่าง (Diff)', 'สถานะ']]
 
-            st.success("✅ ประมวลผลสำเร็จ! ดึงข้อมูล เดบิต/เครดิต จากคอลัมน์ I และ J เรียบร้อยแล้ว")
+            st.success("✅ ประมวลผลสำเร็จ! ดึงข้อมูล เดบิต/เครดิต จากคอลัมน์ I และ J เป๊ะ 100% ครับ")
             
             st.dataframe(df_compare.style.format({
                 'Dr_คอลัมน์_I': '{:,.2f}',
@@ -167,6 +175,6 @@ if file_our and file_gcfa:
             }))
             
         except KeyError as e:
-            st.error(f"❌ ไม่พบคอลัมน์ที่ระบุ: ระบบหาคอลัมน์ {e} ไม่เจอ โปรดตรวจสอบไฟล์อีกครั้ง")
+            st.error(f"❌ โครงสร้างไฟล์ไม่ตรงกัน: หาคอลัมน์ {e} ไม่เจอ (ลองเช็กว่าไม่ได้อัปโหลดไฟล์สลับช่องนะครับ)")
         except Exception as e:
-            st.error(f"❌ เกิดข้อผิดพลาด: {e}")
+            st.error(f"❌ เกิดข้อผิดพลาดในการอ่านไฟล์: {e}")
